@@ -1,0 +1,38 @@
+# C4Panel App - connects to Supabase stack for database/auth/realtime/storage
+# Run Supabase first: cd supabase && sh run.sh start
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: c4panel-app
+    restart: unless-stopped
+    depends_on:
+      - supabase-ready
+    environment:
+      # Connect to Supabase Postgres via Supavisor (session-mode = direct connection)
+      DATABASE_URL: 'postgresql://postgres.your-tenant-id:${POSTGRES_PASSWORD}@host.docker.internal:5432/postgres'
+      NODE_ENV: production
+      ORIGIN: 'http://localhost:3000'
+      # Supabase
+      PUBLIC_SUPABASE_URL: 'http://host.docker.internal:8000'
+      PUBLIC_SUPABASE_PUBLISHABLE_KEY: '${SUPABASE_PUBLISHABLE_KEY}'
+      SUPABASE_SECRET_KEY: '${SUPABASE_SECRET_KEY}'
+    ports:
+      - '3000:3000'
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+
+  # Helper service that waits for Supabase stack to be healthy
+  supabase-ready:
+    image: busybox
+    command: ['sh', '-c', 'echo "Supabase stack should be running. Start it with: cd supabase && sh run.sh start"']
+    depends_on:
+      - check-supabase
+
+  check-supabase:
+    image: busybox
+    command: ['sh', '-c', 'wget -q --spider --timeout=5 host.docker.internal:8000 || exit 1']
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
