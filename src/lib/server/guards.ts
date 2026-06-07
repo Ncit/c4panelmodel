@@ -2,12 +2,6 @@ import { error } from '@sveltejs/kit';
 import { db } from './db';
 import type { Role } from './db';
 
-export interface SessionUser {
-	id: string;
-	email: string;
-	name: string | null;
-}
-
 const ROLE_RANK: Record<Role, number> = {
 	VIEWER: 0,
 	EDITOR: 1,
@@ -15,7 +9,7 @@ const ROLE_RANK: Record<Role, number> = {
 	OWNER: 3
 };
 
-export function requireUser(locals: App.Locals) {
+export function requireUser(locals: App.Locals): NonNullable<App.Locals['user']> {
 	if (!locals.user) error(401, 'Not authenticated');
 	return locals.user;
 }
