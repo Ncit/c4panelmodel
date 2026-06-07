@@ -1,0 +1,14 @@
+node_modules
+.svelte-kit
+build
+.env
+.env.*
+tests
+docs
+*.md
+.git
+.gitignore
+.claude
+.qoder
+prisma/migrations
+diagramming.pen

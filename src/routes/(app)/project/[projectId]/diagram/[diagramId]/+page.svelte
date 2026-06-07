@@ -1,0 +1,217 @@
+<script lang="ts">
+	import { SvelteFlowProvider } from '@xyflow/svelte';
+	import { goto, invalidateAll } from '$app/navigation';
+	import TopBar from '$lib/components/layout/TopBar.svelte';
+	import DiagramCanvas from '$lib/components/canvas/DiagramCanvas.svelte';
+	import Toolbar from '$lib/components/canvas/controls/Toolbar.svelte';
+	import EditorSidePanel from '$lib/components/canvas/EditorSidePanel.svelte';
+	import PropertiesPanel from '$lib/components/canvas/PropertiesPanel.svelte';
+	import Breadcrumb from '$lib/components/navigation/Breadcrumb.svelte';
+	import { api } from '$lib/api';
+	import { toasts } from '$lib/stores/toast.svelte';
+	import { OBJECT_TYPES, type ObjectType } from '$lib/constants/c4';
+	import { onMount } from 'svelte';
+	import type { PageData } from './$types';
+
+	let { data }: { data: PageData } = $props();
+
+	let canvas: DiagramCanvas | undefined = $state();
+	let selection = $state<any>(null);
+
+	const editable = $derived(data.canEdit);
+
+	// --- selection resolution ---
+	function handleSelect(sel: { nodes: string[]; edges: string[] }) {
+		if (sel.nodes.length === 1) {
+			const n = data.nodes.find((x) => x.id === sel.nodes[0]);
+			if (n) {
+				selection = {
+					kind: 'object',
+					id: n.object.id,
+					name: n.object.name,
+					type: n.object.type,
+					status: n.object.status,
+					isExternal: n.object.isExternal,
+					displayDescription: n.object.displayDescription
+				};
+				return;
+			}
+		}
+		if (sel.edges.length === 1) {
+			const e = data.edges.find((x) => x.id === sel.edges[0]);
+			if (e) {
+				selection = {
+					kind: 'connection',
+					id: e.id,
+					label: e.label,
+					technology: e.technology,
+					direction: e.direction,
+					lineStyle: e.lineStyle
+				};
+				return;
+			}
+		}
+		selection = null;
+	}
+
+	// --- create object ---
+	async function createObject(type: ObjectType) {
+		if (!editable) return;
+		try {
+			const { object } = await api.createObject(data.project.id, {
+				type,
+				name: OBJECT_TYPES[type].label,
+				parentId: data.diagram.parentObjectId ?? null,
+				diagramId: data.diagram.id,
+				x: 200 + Math.random() * 200,
+				y: 160 + Math.random() * 160
+			});
+			await invalidateAll();
+			toasts.success(`${OBJECT_TYPES[type].label} created`);
+		} catch (e) {
+			toasts.error('Create failed: ' + (e as Error).message);
+		}
+	}
+
+	// --- connect ---
+	async function handleConnect(c: { source: string; target: string }) {
+		try {
+			await api.createConnection(data.project.id, {
+				sourceId: c.source,
+				targetId: c.target,
+				diagramId: data.diagram.id
+			});
+			await invalidateAll();
+		} catch (e) {
+			toasts.error('Connect failed: ' + (e as Error).message);
+		}
+	}
+
+	// --- move (persist positions) ---
+	async function handleMove(positions: { objectId: string; x: number; y: number }[]) {
+		try {
+			await api.savePositions(data.diagram.id, { positions });
+		} catch {
+			/* silent */
+		}
+	}
+
+	// --- drill down ---
+	async function drilldown(objectId: string) {
+		try {
+			const res = await api.drilldown(objectId);
+			if (res.drillable) {
+				await goto(`/project/${data.project.id}/diagram/${res.diagramId}`);
+			} else {
+				toasts.info('This object type has no deeper level.');
+			}
+		} catch (e) {
+			toasts.error('Drill-down failed: ' + (e as Error).message);
+		}
+	}
+
+	// --- delete ---
+	async function handleDelete(kind: 'object' | 'connection', id: string) {
+		try {
+			if (kind === 'object') await api.deleteObject(data.project.id, id);
+			else await api.deleteConnection(data.project.id, id);
+			selection = null;
+			await invalidateAll();
+			toasts.success('Deleted');
+		} catch (e) {
+			toasts.error('Delete failed: ' + (e as Error).message);
+		}
+	}
+
+	function saveViewport(vp: { x: number; y: number; zoom: number }) {
+		api.savePositions(data.diagram.id, { viewport: vp }).catch(() => {});
+	}
+
+	// --- keyboard shortcuts ---
+	onMount(() => {
+		function onKey(e: KeyboardEvent) {
+			const tag = (e.target as HTMLElement)?.tagName;
+			if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+			if (!editable) return;
+			const k = e.key.toLowerCase();
+			const typeByKey = Object.values(OBJECT_TYPES).find((t) => t.shortcut === k);
+			if (typeByKey && !e.metaKey && !e.ctrlKey) {
+				e.preventDefault();
+				createObject(typeByKey.type);
+			} else if ((e.key === 'Delete' || e.key === 'Backspace') && selection) {
+				e.preventDefault();
+				handleDelete(selection.kind, selection.id);
+			} else if (e.key === 'Enter' && selection?.kind === 'object') {
+				e.preventDefault();
+				drilldown(selection.id);
+			}
+		}
+		window.addEventListener('keydown', onKey);
+		return () => window.removeEventListener('keydown', onKey);
+	});
+</script>
+
+<div class="flex h-full flex-col bg-slate-50">
+	<TopBar
+		user={data.user}
+		workspaces={data.workspaces}
+		currentProject={data.project}
+		projects={data.projectsList}
+	/>
+
+	<div class="flex min-h-0 flex-1">
+		<!-- Left side panel -->
+		<aside class="flex w-64 shrink-0 flex-col border-r border-slate-200 bg-white">
+			<EditorSidePanel
+				projectId={data.project.id}
+				currentDiagramId={data.diagram.id}
+				diagrams={data.diagrams}
+				objects={data.allObjects}
+				flows={data.flows}
+			/>
+		</aside>
+
+		<!-- Canvas area -->
+		<div class="relative flex min-w-0 flex-1 flex-col">
+			<div class="flex items-center gap-3 border-b border-slate-200 bg-white px-4 py-2">
+				<Breadcrumb crumbs={data.breadcrumb} projectId={data.project.id} projectName={data.project.name} />
+			</div>
+
+			<div class="relative min-h-0 flex-1">
+				{#key data.diagram.id}
+					<SvelteFlowProvider>
+						<DiagramCanvas
+							bind:this={canvas}
+							initialNodes={data.nodes}
+							initialEdges={data.edges}
+							viewport={data.diagram.viewport}
+							{editable}
+							onselect={handleSelect}
+							onconnect={handleConnect}
+							onmove={handleMove}
+							ondrilldown={drilldown}
+							onpanechange={saveViewport}
+						/>
+					</SvelteFlowProvider>
+				{/key}
+
+				{#if editable}
+					<div class="absolute left-1/2 top-3 z-10 -translate-x-1/2">
+						<Toolbar oncreate={createObject} />
+					</div>
+				{/if}
+			</div>
+		</div>
+
+		<!-- Right properties panel -->
+		<aside class="w-80 shrink-0 border-l border-slate-200 bg-white">
+			<PropertiesPanel
+				projectId={data.project.id}
+				{selection}
+				{editable}
+				onchange={() => invalidateAll()}
+				ondelete={handleDelete}
+			/>
+		</aside>
+	</div>
+</div>

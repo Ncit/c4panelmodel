@@ -1,0 +1,617 @@
+// C4Panel — IcePanel clone. Schema adapted from docs/PRODUCT_SPEC.md §6.3.
+
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/lib/server/db/generated"
+  runtime      = "nodejs"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============ AUTH & USERS ============
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  passwordHash  String?
+  name          String?
+  avatarUrl     String?
+  emailVerified DateTime?
+  theme         String    @default("system")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts        Account[]
+  sessions        Session[]
+  memberships     WorkspaceMember[]
+  teamMembers     TeamMember[]
+  comments        Comment[]
+  activities      Activity[]
+  createdVersions Version[]
+  ownedObjects    ModelObject[]     @relation("ObjectUserOwner")
+  notifications   Notification[]
+  passwordResets  PasswordResetToken[]
+  emailVerifications EmailVerification[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refreshToken      String?
+  accessToken       String?
+  expiresAt         Int?
+  tokenType         String?
+  scope             String?
+  idToken           String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id        String   @id
+  userId    String
+  expiresAt DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ============ WORKSPACES ============
+
+model Workspace {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  logoUrl     String?
+  plan        String   @default("free")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members  WorkspaceMember[]
+  teams    Team[]
+  projects Project[]
+}
+
+model WorkspaceMember {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  role        Role     @default(EDITOR)
+  joinedAt    DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+}
+
+model Team {
+  id          String   @id @default(cuid())
+  workspaceId String
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+
+  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  members      TeamMember[]
+  ownedObjects ModelObject[] @relation("ObjectTeamOwner")
+}
+
+model TeamMember {
+  id       String   @id @default(cuid())
+  teamId   String
+  userId   String
+  joinedAt DateTime @default(now())
+
+  team Team @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([teamId, userId])
+}
+
+enum Role {
+  OWNER
+  ADMIN
+  EDITOR
+  VIEWER
+}
+
+// ============ PROJECTS ============
+
+model Project {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  description String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  archivedAt  DateTime?
+
+  workspace   Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  domains     Domain[]
+  objects     ModelObject[]
+  connections Connection[]
+  diagrams    Diagram[]
+  flows       Flow[]
+  tagGroups   TagGroup[]
+  technologies Technology[]
+  versions    Version[]
+  drafts      Draft[]
+  shareLinks  ShareLink[]
+  comments    Comment[]
+  activities  Activity[]
+}
+
+// ============ C4 MODEL ============
+
+model Domain {
+  id          String   @id @default(cuid())
+  projectId   String
+  parentId    String?
+  name        String
+  description String?
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project  Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parent   Domain?       @relation("DomainHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children Domain[]      @relation("DomainHierarchy")
+  objects  ModelObject[]
+}
+
+model ModelObject {
+  id                  String       @id @default(cuid())
+  projectId           String
+  domainId            String?
+  parentId            String?
+  type                ObjectType
+  name                String
+  displayDescription  String?
+  detailedDescription String?
+  iconUrl             String?
+  status              ObjectStatus @default(LIVE)
+  isExternal          Boolean      @default(false)
+  ownerTeamId         String?
+  ownerUserId         String?
+  metadata            Json?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
+
+  project   Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  domain    Domain?      @relation(fields: [domainId], references: [id], onDelete: SetNull)
+  parent    ModelObject? @relation("ObjectHierarchy", fields: [parentId], references: [id], onDelete: Cascade)
+  children  ModelObject[] @relation("ObjectHierarchy")
+  ownerTeam Team?        @relation("ObjectTeamOwner", fields: [ownerTeamId], references: [id], onDelete: SetNull)
+  ownerUser User?        @relation("ObjectUserOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
+
+  technologies ObjectTechnology[]
+  tags         ObjectTag[]
+  links        ObjectLink[]
+
+  outgoingConnections Connection[] @relation("ConnectionSource")
+  incomingConnections Connection[] @relation("ConnectionTarget")
+  viaConnections      Connection[] @relation("ConnectionVia")
+
+  diagramNodes      DiagramNode[]
+  childDiagrams     Diagram[]     @relation("DiagramParentObject")
+  flowStepsSource   FlowStep[]    @relation("FlowStepSource")
+  flowStepsTarget   FlowStep[]    @relation("FlowStepTarget")
+  comments          Comment[]
+
+  @@unique([projectId, parentId, name])
+  @@index([projectId])
+  @@index([parentId])
+}
+
+enum ObjectType {
+  ACTOR
+  SYSTEM
+  CONTAINER
+  COMPONENT
+  GROUP
+  STORE
+}
+
+enum ObjectStatus {
+  LIVE
+  FUTURE
+  DEPRECATED
+  REMOVED
+}
+
+model ObjectTechnology {
+  id           String @id @default(cuid())
+  objectId     String
+  technologyId String
+
+  object     ModelObject @relation(fields: [objectId], references: [id], onDelete: Cascade)
+  technology Technology  @relation(fields: [technologyId], references: [id], onDelete: Cascade)
+
+  @@unique([objectId, technologyId])
+}
+
+model ObjectTag {
+  id       String @id @default(cuid())
+  objectId String
+  tagId    String
+
+  object ModelObject @relation(fields: [objectId], references: [id], onDelete: Cascade)
+  tag    Tag         @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([objectId, tagId])
+}
+
+model ObjectLink {
+  id       String @id @default(cuid())
+  objectId String
+  label    String
+  url      String
+
+  object ModelObject @relation(fields: [objectId], references: [id], onDelete: Cascade)
+}
+
+// ============ CONNECTIONS ============
+
+model Connection {
+  id          String    @id @default(cuid())
+  projectId   String
+  sourceId    String
+  targetId    String
+  label       String?
+  description String?
+  direction   Direction @default(OUTGOING)
+  lineStyle   LineStyle @default(SOLID)
+  technology  String?
+  viaObjectId String?
+  metadata    Json?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  project Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  source  ModelObject @relation("ConnectionSource", fields: [sourceId], references: [id], onDelete: Cascade)
+  target  ModelObject @relation("ConnectionTarget", fields: [targetId], references: [id], onDelete: Cascade)
+  via     ModelObject? @relation("ConnectionVia", fields: [viaObjectId], references: [id], onDelete: SetNull)
+
+  diagramEdges DiagramEdge[]
+  flowSteps    FlowStep[]
+
+  @@index([projectId])
+  @@index([sourceId])
+  @@index([targetId])
+}
+
+enum Direction {
+  OUTGOING
+  BIDIRECTIONAL
+  NONE
+}
+
+enum LineStyle {
+  SOLID
+  DASHED
+  DOTTED
+}
+
+// ============ DIAGRAMS ============
+
+model Diagram {
+  id             String       @id @default(cuid())
+  projectId      String
+  parentObjectId String?
+  name           String
+  description    String?
+  level          DiagramLevel
+  viewport       Json?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  project      Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  parentObject ModelObject? @relation("DiagramParentObject", fields: [parentObjectId], references: [id], onDelete: Cascade)
+
+  nodes DiagramNode[]
+  edges DiagramEdge[]
+  flows Flow[]
+
+  @@index([projectId])
+}
+
+enum DiagramLevel {
+  CONTEXT
+  CONTAINER
+  COMPONENT
+  CODE
+  DEPLOYMENT
+  DYNAMIC
+  CUSTOM
+}
+
+model DiagramNode {
+  id        String  @id @default(cuid())
+  diagramId String
+  objectId  String
+  x         Float
+  y         Float
+  width     Float?
+  height    Float?
+  collapsed Boolean @default(false)
+  style     Json?
+
+  diagram Diagram     @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  object  ModelObject @relation(fields: [objectId], references: [id], onDelete: Cascade)
+
+  @@unique([diagramId, objectId])
+}
+
+model DiagramEdge {
+  id           String @id @default(cuid())
+  diagramId    String
+  connectionId String
+  waypoints    Json?
+  style        Json?
+
+  diagram    Diagram    @relation(fields: [diagramId], references: [id], onDelete: Cascade)
+  connection Connection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+
+  @@unique([diagramId, connectionId])
+}
+
+// ============ FLOWS ============
+
+model Flow {
+  id          String   @id @default(cuid())
+  projectId   String
+  diagramId   String?
+  name        String
+  description String?
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  project Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  diagram Diagram? @relation(fields: [diagramId], references: [id], onDelete: SetNull)
+
+  steps FlowStep[]
+}
+
+model FlowStep {
+  id           String       @id @default(cuid())
+  flowId       String
+  parentStepId String?
+  type         FlowStepType
+  order        Int
+  label        String?
+  description  String?
+
+  sourceObjectId String?
+  targetObjectId String?
+  connectionId   String?
+  pathName       String?
+  metadata       Json?
+
+  flow         Flow         @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  parentStep   FlowStep?    @relation("StepHierarchy", fields: [parentStepId], references: [id], onDelete: Cascade)
+  childSteps   FlowStep[]   @relation("StepHierarchy")
+  sourceObject ModelObject? @relation("FlowStepSource", fields: [sourceObjectId], references: [id], onDelete: SetNull)
+  targetObject ModelObject? @relation("FlowStepTarget", fields: [targetObjectId], references: [id], onDelete: SetNull)
+  connection   Connection?  @relation(fields: [connectionId], references: [id], onDelete: SetNull)
+}
+
+enum FlowStepType {
+  INTRODUCTION
+  MESSAGE
+  PROCESS
+  ALTERNATE_PATH
+  PARALLEL_PATH
+  SUBFLOW
+  INFORMATION
+  CONCLUSION
+}
+
+// ============ TAGS ============
+
+model TagGroup {
+  id            String   @id @default(cuid())
+  projectId     String
+  name          String
+  order         Int      @default(0)
+  allowMultiple Boolean  @default(true)
+  exclusive     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tags    Tag[]
+
+  @@unique([projectId, name])
+}
+
+model Tag {
+  id      String @id @default(cuid())
+  groupId String
+  name    String
+  color   String
+  order   Int    @default(0)
+
+  group   TagGroup    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  objects ObjectTag[]
+
+  @@unique([groupId, name])
+}
+
+// ============ TECHNOLOGIES ============
+
+model Technology {
+  id          String  @id @default(cuid())
+  name        String
+  category    String
+  description String?
+  iconUrl     String?
+  docUrl      String?
+  isCustom    Boolean @default(false)
+  projectId   String?
+
+  project Project?           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  objects ObjectTechnology[]
+
+  @@unique([name, projectId])
+}
+
+// ============ VERSIONS ============
+
+model Version {
+  id          String   @id @default(cuid())
+  projectId   String
+  name        String
+  description String?
+  snapshot    Json
+  createdById String
+  createdAt   DateTime @default(now())
+
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User    @relation(fields: [createdById], references: [id])
+}
+
+model Draft {
+  id            String   @id @default(cuid())
+  projectId     String
+  name          String
+  description   String?
+  baseVersionId String?
+  changes       Json
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+// ============ SHARING ============
+
+model ShareLink {
+  id          String    @id @default(cuid())
+  projectId   String
+  diagramId   String?
+  flowId      String?
+  token       String    @unique @default(cuid())
+  password    String?
+  expiresAt   DateTime?
+  viewState   Json?
+  accessCount Int       @default(0)
+  createdAt   DateTime  @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+}
+
+// ============ COMMENTS ============
+
+model Comment {
+  id        String      @id @default(cuid())
+  projectId String
+  objectId  String?
+  diagramId String?
+  parentId  String?
+  authorId  String
+  type      CommentType @default(COMMENT)
+  content   String
+  resolved  Boolean     @default(false)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  project Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  object  ModelObject? @relation(fields: [objectId], references: [id], onDelete: Cascade)
+  author  User         @relation(fields: [authorId], references: [id])
+  parent  Comment?     @relation("CommentThread", fields: [parentId], references: [id], onDelete: Cascade)
+  replies Comment[]    @relation("CommentThread")
+}
+
+enum CommentType {
+  COMMENT
+  QUESTION
+  ISSUE
+  IDEA
+}
+
+// ============ ACTIVITY & NOTIFICATIONS ============
+
+model Activity {
+  id         String       @id @default(cuid())
+  projectId  String
+  userId     String
+  type       ActivityType
+  entityType String
+  entityId   String
+  metadata   Json?
+  createdAt  DateTime     @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@index([projectId])
+}
+
+enum ActivityType {
+  CREATED
+  UPDATED
+  DELETED
+  COMMENTED
+  SHARED
+  VERSIONED
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  body      String?
+  link      String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ============ RATE LIMITING ============
+
+model RateLimit {
+  key        String   @id
+  tokens     Int
+  lastRefill DateTime @default(now())
+}
+
+// ============ PASSWORD RESET & EMAIL VERIFICATION ============
+
+model PasswordResetToken {
+  id        String    @id @default(cuid())
+  token     String    @unique
+  userId    String
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model EmailVerification {
+  id        String    @id @default(cuid())
+  token     String    @unique
+  userId    String
+  expiresAt DateTime
+  verifiedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
