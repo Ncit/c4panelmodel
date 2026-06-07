@@ -1,3 +1,18 @@
+/**
+ * @deprecated This module is deprecated in favor of Supabase Auth.
+ *
+ * Authentication is now handled by @supabase/ssr via:
+ * - supabase.auth.signInWithPassword() (login)
+ * - supabase.auth.signUp() (registration)
+ * - supabase.auth.signOut() (logout)
+ * - supabase.auth.resetPasswordForEmail() (password reset)
+ * - supabase.auth.verifyOtp() (email verification)
+ *
+ * Kept temporarily as a reference. Safe to remove after full migration verification.
+ * Related Prisma models (Session, PasswordResetToken, EmailVerification) will be
+ * removed in the schema cleanup phase.
+ */
+
 import { sha256 } from '@oslojs/crypto/sha2';
 import { encodeHexLowerCase, encodeBase32LowerCaseNoPadding } from '@oslojs/encoding';
 import { scryptSync, randomBytes, timingSafeEqual } from 'node:crypto';
