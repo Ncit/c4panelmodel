@@ -14,7 +14,9 @@ const config = {
         'style-src': ['self', 'unsafe-inline'],
         'img-src': ['self', 'data:', 'https:'],
         'font-src': ['self'],
-        'connect-src': ['self'],
+        // Allow Supabase API (HTTP for local dev, HTTPS for prod)
+        // and WebSocket (WS for local dev, WSS for prod) for Realtime
+        'connect-src': ['self', 'http://localhost:8000', 'https://*.supabase.co', 'ws://localhost:8000', 'wss://*.supabase.co'],
         'frame-ancestors': ['none'],
         'base-uri': ['self'],
         'form-action': ['self']
