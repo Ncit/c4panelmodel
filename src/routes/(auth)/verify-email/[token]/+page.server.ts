@@ -1,27 +1,16 @@
-import { db } from '$lib/server/db';
-import type { PageServerLoad } from './$types';
 import { redirect } from '@sveltejs/kit';
+import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ params }) => {
-	const record = await db.emailVerification.findUnique({
-		where: { token: params.token }
+export const load: PageServerLoad = async ({ params, locals }) => {
+	const { data, error } = await locals.supabase.auth.verifyOtp({
+		token_hash: params.token,
+		type: 'signup'
 	});
 
-	if (!record || record.verifiedAt || record.expiresAt < new Date()) {
-		return { success: false, message: 'This verification link is invalid or has expired.' };
+	if (error || !data.session) {
+		return { success: false, message: error?.message ?? 'This verification link is invalid or has expired.' };
 	}
 
-	// Mark email as verified.
-	await db.user.update({
-		where: { id: record.userId },
-		data: { emailVerified: new Date() }
-	});
-
-	// Mark token as used.
-	await db.emailVerification.update({
-		where: { id: record.id },
-		data: { verifiedAt: new Date() }
-	});
-
+	// Email verified successfully — redirect to login.
 	redirect(302, '/login?verified=true');
 };
