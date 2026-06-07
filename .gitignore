@@ -7,4 +7,5 @@ node_modules
 /src/lib/server/db/generated
 
 # Supabase self-hosted stack (generated, not versioned)
-/supabase/
+/supabase/*
+!/supabase/migrations
