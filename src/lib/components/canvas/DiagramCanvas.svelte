@@ -149,6 +149,22 @@
 	export function addEdge(e: EdgeInput) {
 		edges = [...edges, toFlowEdge(e)];
 	}
+	export function removeEdge(id: string) {
+		edges = edges.filter((e) => e.id !== id);
+	}
+	/** Update node positions from an external source (e.g. realtime). */
+	export function updateNodePositions(positions: { objectId: string; x: number; y: number }[]) {
+		const map = new Map(positions.map((p) => [p.objectId, p]));
+		nodes = nodes.map((n) => {
+			const p = map.get(n.id);
+			return p ? { ...n, position: { x: p.x, y: p.y } } : n;
+		});
+	}
+	/** Full re-sync from server data. */
+	export function resync(newNodes: NodeInput[], newEdges: EdgeInput[]) {
+		nodes = newNodes.map(toFlowNode);
+		edges = newEdges.map(toFlowEdge);
+	}
 </script>
 
 <div class="h-full w-full">

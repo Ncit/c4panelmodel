@@ -9,8 +9,9 @@
 	import Breadcrumb from '$lib/components/navigation/Breadcrumb.svelte';
 	import { api } from '$lib/api';
 	import { toasts } from '$lib/stores/toast.svelte';
+	import { realtime } from '$lib/stores/realtime.svelte';
 	import { OBJECT_TYPES, type ObjectType } from '$lib/constants/c4';
-	import { onMount } from 'svelte';
+	import { onMount, onDestroy } from 'svelte';
 	import type { PageData } from './$types';
 
 	let { data }: { data: PageData } = $props();
@@ -67,6 +68,7 @@
 				y: 160 + Math.random() * 160
 			});
 			await invalidateAll();
+			realtime.broadcast('object-created', { objectId: object.id, type });
 			toasts.success(`${OBJECT_TYPES[type].label} created`);
 		} catch (e) {
 			toasts.error('Create failed: ' + (e as Error).message);
@@ -82,6 +84,7 @@
 				diagramId: data.diagram.id
 			});
 			await invalidateAll();
+			realtime.broadcast('connection-created', { source: c.source, target: c.target });
 		} catch (e) {
 			toasts.error('Connect failed: ' + (e as Error).message);
 		}
@@ -91,6 +94,7 @@
 	async function handleMove(positions: { objectId: string; x: number; y: number }[]) {
 		try {
 			await api.savePositions(data.diagram.id, { positions });
+			realtime.broadcast('node-move', { positions });
 		} catch {
 			/* silent */
 		}
@@ -117,6 +121,7 @@
 			else await api.deleteConnection(data.project.id, id);
 			selection = null;
 			await invalidateAll();
+			realtime.broadcast(kind === 'object' ? 'object-deleted' : 'connection-deleted', { id });
 			toasts.success('Deleted');
 		} catch (e) {
 			toasts.error('Delete failed: ' + (e as Error).message);
@@ -126,6 +131,30 @@
 	function saveViewport(vp: { x: number; y: number; zoom: number }) {
 		api.savePositions(data.diagram.id, { viewport: vp }).catch(() => {});
 	}
+
+	// --- realtime collaboration ---
+	onMount(() => {
+		realtime.subscribe(
+			`diagram:${data.diagram.id}`,
+			{
+				'node-move': (payload) => {
+					const p = payload as { positions: { objectId: string; x: number; y: number }[] };
+					canvas?.updateNodePositions(p.positions);
+				},
+				'object-created': () => invalidateAll(),
+				'object-updated': () => invalidateAll(),
+				'object-deleted': () => invalidateAll(),
+				'connection-created': () => invalidateAll(),
+				'connection-deleted': () => invalidateAll()
+			},
+			data.user.id,
+			{ user_id: data.user.id, user_name: data.user.name ?? data.user.email }
+		);
+	});
+
+	onDestroy(() => {
+		realtime.unsubscribe();
+	});
 
 	// --- keyboard shortcuts ---
 	onMount(() => {
