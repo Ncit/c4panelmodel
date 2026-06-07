@@ -4,6 +4,7 @@
 	import TopBar from '$lib/components/layout/TopBar.svelte';
 	import DiagramCanvas from '$lib/components/canvas/DiagramCanvas.svelte';
 	import Toolbar from '$lib/components/canvas/controls/Toolbar.svelte';
+	import PresenceAvatars from '$lib/components/canvas/PresenceAvatars.svelte';
 	import EditorSidePanel from '$lib/components/canvas/EditorSidePanel.svelte';
 	import PropertiesPanel from '$lib/components/canvas/PropertiesPanel.svelte';
 	import Breadcrumb from '$lib/components/navigation/Breadcrumb.svelte';
@@ -229,6 +230,11 @@
 						<Toolbar oncreate={createObject} />
 					</div>
 				{/if}
+
+				<!-- Presence indicators -->
+				<div class="absolute right-3 top-3 z-10">
+					<PresenceAvatars currentUserId={data.user.id} />
+				</div>
 			</div>
 		</div>
 
