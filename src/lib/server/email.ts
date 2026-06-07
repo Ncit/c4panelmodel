@@ -1,12 +1,14 @@
 /**
  * Email sending abstraction.
  *
- * When SMTP credentials are configured in the environment, emails are sent
- * via a real SMTP connection. Otherwise, emails are logged to the console
- * (useful for development and testing).
+ * Auth emails (verification, password reset) are now handled by Supabase Auth
+ * and configured via Supabase Studio email templates.
  *
- * To integrate a production provider (Resend, SendGrid, SES, etc.),
- * replace the `send` function body.
+ * This module handles app-level emails only: welcome messages, notifications,
+ * invitations, etc.
+ *
+ * When SMTP credentials are configured, emails are sent via a real SMTP connection.
+ * Otherwise, emails are logged to the console (useful for development).
  */
 
 import { env } from './env';
@@ -20,8 +22,6 @@ export interface EmailOptions {
 }
 
 async function sendSmtp(opts: EmailOptions): Promise<void> {
-	// Lazy-import nodemailer so it's only required when SMTP is configured.
-	// In production, install `nodemailer` and `@types/nodemailer`.
 	try {
 		// @ts-expect-error — nodemailer is a lazy optional dep; install it for SMTP support.
 		const nodemailer = await import('nodemailer');
@@ -63,34 +63,18 @@ export async function sendEmail(opts: EmailOptions): Promise<void> {
 	}
 }
 
-// --- Email templates ---
+// --- App-level email templates ---
+// (Auth emails like verification and password reset are handled by Supabase Auth)
 
-export function sendPasswordResetEmail(to: string, token: string, origin: string): Promise<void> {
-	const url = `${origin}/reset-password/${token}`;
+export function sendWelcomeEmail(to: string, name: string): Promise<void> {
 	return sendEmail({
 		to,
-		subject: 'Reset your C4Panel password',
+		subject: 'Welcome to C4Panel',
 		html: `
-			<h2>Password Reset</h2>
-			<p>You requested a password reset. Click the link below to set a new password:</p>
-			<p><a href="${url}">${url}</a></p>
-			<p>This link expires in 1 hour. If you didn't request this, you can safely ignore this email.</p>
+			<h2>Welcome, ${name}!</h2>
+			<p>Your C4Panel account is ready. Start modeling your software architecture today.</p>
+			<p><a href="http://localhost:5173/dashboard">Go to dashboard</a></p>
 		`,
-		text: `Reset your password: ${url}\n\nThis link expires in 1 hour.`
-	});
-}
-
-export function sendVerificationEmail(to: string, token: string, origin: string): Promise<void> {
-	const url = `${origin}/verify-email/${token}`;
-	return sendEmail({
-		to,
-		subject: 'Verify your C4Panel email',
-		html: `
-			<h2>Welcome to C4Panel</h2>
-			<p>Please verify your email address by clicking the link below:</p>
-			<p><a href="${url}">${url}</a></p>
-			<p>If you didn't create an account, you can safely ignore this email.</p>
-		`,
-		text: `Verify your email: ${url}`
+		text: `Welcome, ${name}! Visit http://localhost:5173/dashboard to get started.`
 	});
 }
