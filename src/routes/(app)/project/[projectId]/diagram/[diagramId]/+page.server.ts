@@ -23,6 +23,20 @@ export const load: PageServerLoad = async ({ params }) => {
 		orderBy: { order: 'asc' }
 	});
 
+	// Tags for the tag bar overlay.
+	const tagGroups = await db.tagGroup.findMany({
+		where: { projectId: params.projectId },
+		include: {
+			tags: {
+				include: {
+					objects: { select: { objectId: true } }
+				},
+				orderBy: { order: 'asc' }
+			}
+		},
+		orderBy: { order: 'asc' }
+	});
+
 	const nodes = diagram.nodes.map((n) => ({
 		id: n.objectId,
 		x: n.x,
@@ -49,7 +63,9 @@ export const load: PageServerLoad = async ({ params }) => {
 		label: e.connection.label,
 		technology: e.connection.technology,
 		direction: e.connection.direction,
-		lineStyle: e.connection.lineStyle
+		lineStyle: e.connection.lineStyle,
+		isImplied: e.isImplied,
+		viaObjectId: e.connection.viaObjectId
 	}));
 
 	return {
@@ -64,6 +80,16 @@ export const load: PageServerLoad = async ({ params }) => {
 		edges,
 		breadcrumb,
 		allObjects,
-		flows
+		flows,
+		tags: tagGroups.flatMap((g) =>
+			g.tags.map((t) => ({
+				id: t.id,
+				name: t.name,
+				color: t.color,
+				groupId: g.id,
+				groupName: g.name,
+				objectIds: t.objects.map((o) => o.objectId)
+			}))
+		)
 	};
 };

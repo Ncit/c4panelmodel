@@ -8,6 +8,10 @@
 	import EditorSidePanel from '$lib/components/canvas/EditorSidePanel.svelte';
 	import PropertiesPanel from '$lib/components/canvas/PropertiesPanel.svelte';
 	import Breadcrumb from '$lib/components/navigation/Breadcrumb.svelte';
+	import TagBar from '$lib/components/canvas/TagBar.svelte';
+	import FlowEditor from '$lib/components/canvas/FlowEditor.svelte';
+	import FlowPlayer from '$lib/components/canvas/FlowPlayer.svelte';
+	import { flowPlayer, type FlowData } from '$lib/stores/flowPlayer.svelte';
 	import { api } from '$lib/api';
 	import { toasts } from '$lib/stores/toast.svelte';
 	import { realtime } from '$lib/stores/realtime.svelte';
@@ -19,6 +23,7 @@
 
 	let canvas: DiagramCanvas | undefined = $state();
 	let selection = $state<any>(null);
+	let flowPanelOpen = $state(false);
 
 	const editable = $derived(data.canEdit);
 
@@ -133,6 +138,53 @@
 		api.savePositions(data.diagram.id, { viewport: vp }).catch(() => {});
 	}
 
+	// --- drag from sidebar: add existing object to diagram ---
+	async function handleDropObject(objectId: string, x: number, y: number) {
+		if (!editable) return;
+		try {
+			await api.addNodeToDiagram(data.diagram.id, { objectId, x, y });
+			await invalidateAll();
+			realtime.broadcast('object-created', { objectId });
+		} catch (e) {
+			toasts.error('Add to diagram failed: ' + (e as Error).message);
+		}
+	}
+
+	// --- flow management ---
+	async function handleFlowSelect(flowId: string) {
+		try {
+			const result = await api.flowAction(data.project.id, { action: 'get', flowId });
+			if (result.flow) {
+				flowPlayer.loadFlow(result as FlowData);
+				flowPanelOpen = true;
+			}
+		} catch (e) {
+			toasts.error('Load flow failed: ' + (e as Error).message);
+		}
+	}
+
+	async function handleCreateFlow() {
+		try {
+			const result = await api.flowAction(data.project.id, { action: 'create', name: 'New Flow', diagramId: data.diagram.id });
+			if (result.flow) {
+				await invalidateAll();
+				const full = await api.flowAction(data.project.id, { action: 'get', flowId: result.flow.id });
+				if (full.flow) {
+					flowPlayer.loadFlow(full as FlowData);
+					flowPanelOpen = true;
+					flowPlayer.toggleEditMode();
+				}
+			}
+		} catch (e) {
+			toasts.error('Create flow failed: ' + (e as Error).message);
+		}
+	}
+
+	function handleCloseFlow() {
+		flowPlayer.unload();
+		flowPanelOpen = false;
+	}
+
 	// --- realtime collaboration ---
 	onMount(() => {
 		realtime.subscribe(
@@ -198,6 +250,9 @@
 				diagrams={data.diagrams}
 				objects={data.allObjects}
 				flows={data.flows}
+				onDropObject={handleDropObject}
+				onFlowSelect={handleFlowSelect}
+				onCreateFlow={handleCreateFlow}
 			/>
 		</aside>
 
@@ -207,7 +262,7 @@
 				<Breadcrumb crumbs={data.breadcrumb} projectId={data.project.id} projectName={data.project.name} />
 			</div>
 
-			<div class="relative min-h-0 flex-1">
+			<div class="relative min-h-0 flex-1 flex flex-col">
 				{#key data.diagram.id}
 					<SvelteFlowProvider>
 						<DiagramCanvas
@@ -216,14 +271,25 @@
 							initialEdges={data.edges}
 							viewport={data.diagram.viewport}
 							{editable}
+							tagData={data.tags}
 							onselect={handleSelect}
 							onconnect={handleConnect}
 							onmove={handleMove}
 							ondrilldown={drilldown}
 							onpanechange={saveViewport}
+							ondropobject={handleDropObject}
 						/>
 					</SvelteFlowProvider>
 				{/key}
+
+				<!-- Flow playback overlay -->
+				{#if flowPlayer.hasFlow && !flowPlayer.editMode}
+					<FlowPlayer onedit={() => flowPlayer.toggleEditMode()} onclose={handleCloseFlow} />
+				{/if}
+			
+				{#if data.tags.length > 0 && !flowPlayer.hasFlow}
+					<TagBar tags={data.tags} />
+				{/if}
 
 				{#if editable}
 					<div class="absolute left-1/2 top-3 z-10 -translate-x-1/2">
@@ -238,15 +304,26 @@
 			</div>
 		</div>
 
-		<!-- Right properties panel -->
+		<!-- Right panel: flow editor or properties -->
 		<aside class="w-80 shrink-0 border-l border-slate-200 bg-white">
-			<PropertiesPanel
-				projectId={data.project.id}
-				{selection}
-				{editable}
-				onchange={() => invalidateAll()}
-				ondelete={handleDelete}
-			/>
+			{#if flowPanelOpen && flowPlayer.hasFlow}
+				<FlowEditor
+					projectId={data.project.id}
+					objects={data.allObjects.map((o) => ({ id: o.id, name: o.name, type: o.type }))}
+					onclose={handleCloseFlow}
+					onchange={() => invalidateAll()}
+				/>
+			{:else}
+				<PropertiesPanel
+					projectId={data.project.id}
+					{selection}
+					{editable}
+					allTags={data.tags}
+					allObjects={data.allObjects.map((o) => ({ id: o.id, name: o.name, type: o.type }))}
+					onchange={() => invalidateAll()}
+					ondelete={handleDelete}
+				/>
+			{/if}
 		</aside>
 	</div>
 </div>

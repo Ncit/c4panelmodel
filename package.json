@@ -17,6 +17,7 @@
     "db:seed": "tsx prisma/seed.ts",
     "db:studio": "prisma studio",
     "db:generate": "prisma generate",
+    "mcp": "tsx mcp/index.ts",
     "test": "vitest run",
     "test:unit": "vitest"
   },
@@ -40,6 +41,7 @@
   },
   "dependencies": {
     "@lucide/svelte": "^1.17.0",
+    "@modelcontextprotocol/sdk": "^1.29.0",
     "@oslojs/crypto": "^1.0.1",
     "@oslojs/encoding": "^1.1.0",
     "@prisma/adapter-pg": "^7.8.0",
@@ -48,6 +50,8 @@
     "@supabase/supabase-js": "^2.107.0",
     "@xyflow/svelte": "^1.6.0",
     "clsx": "^2.1.1",
+    "html-to-image": "^1.11.13",
+    "jspdf": "^4.2.1",
     "pg": "^8.21.0",
     "tailwind-merge": "^3.6.0",
     "zod": "^3.25.76"

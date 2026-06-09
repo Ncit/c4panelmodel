@@ -59,18 +59,25 @@ model Account {
 // ============ WORKSPACES ============
 
 model Workspace {
-  id          String   @id @default(cuid())
-  name        String
-  slug        String   @unique
-  description String?
-  logoUrl     String?
-  plan        String   @default("free")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id              String   @id @default(cuid())
+  name            String
+  slug            String   @unique
+  description     String?
+  logoUrl         String?
+  plan            String   @default("free")
+  ssoProvider     String?
+  ssoDomain       String?
+  ssoEntityId     String?
+  ssoCallbackUrl  String?
+  scimEnabled     Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   members  WorkspaceMember[]
   teams    Team[]
   projects Project[]
+  apiKeys  ApiKey[]
+  webhooks Webhook[]
 }
 
 model WorkspaceMember {
@@ -141,6 +148,7 @@ model Project {
   shareLinks  ShareLink[]
   comments    Comment[]
   activities  Activity[]
+  decisions   DecisionRecord[]
 }
 
 // ============ C4 MODEL ============
@@ -243,6 +251,17 @@ model ObjectTag {
   @@unique([objectId, tagId])
 }
 
+model ConnectionTag {
+  id           String @id @default(cuid())
+  connectionId String
+  tagId        String
+
+  connection Connection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  tag        Tag        @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([connectionId, tagId])
+}
+
 model ObjectLink {
   id       String @id @default(cuid())
   objectId String
@@ -276,6 +295,7 @@ model Connection {
 
   diagramEdges DiagramEdge[]
   flowSteps    FlowStep[]
+  tags         ConnectionTag[]
 
   @@index([projectId])
   @@index([sourceId])
@@ -328,15 +348,16 @@ enum DiagramLevel {
 }
 
 model DiagramNode {
-  id        String  @id @default(cuid())
-  diagramId String
-  objectId  String
-  x         Float
-  y         Float
-  width     Float?
-  height    Float?
-  collapsed Boolean @default(false)
-  style     Json?
+  id             String  @id @default(cuid())
+  diagramId      String
+  objectId       String
+  x              Float
+  y              Float
+  width          Float?
+  height         Float?
+  collapsed      Boolean @default(false)
+  contextObjectId String?
+  style          Json?
 
   diagram Diagram     @relation(fields: [diagramId], references: [id], onDelete: Cascade)
   object  ModelObject @relation(fields: [objectId], references: [id], onDelete: Cascade)
@@ -345,9 +366,10 @@ model DiagramNode {
 }
 
 model DiagramEdge {
-  id           String @id @default(cuid())
+  id           String  @id @default(cuid())
   diagramId    String
   connectionId String
+  isImplied    Boolean @default(false)
   waypoints    Json?
   style        Json?
 
@@ -435,6 +457,7 @@ model Tag {
 
   group   TagGroup    @relation(fields: [groupId], references: [id], onDelete: Cascade)
   objects ObjectTag[]
+  connections ConnectionTag[]
 
   @@unique([groupId, name])
 }
@@ -579,4 +602,73 @@ model RateLimit {
   key        String   @id
   tokens     Int
   lastRefill DateTime @default(now())
+}
+
+// ============ DECISION RECORDS ============
+
+model DecisionRecord {
+  id           String   @id @default(cuid())
+  projectId    String
+  title        String
+  status       String   @default("proposed")
+  context      String   @default("")
+  decision     String   @default("")
+  consequences String   @default("")
+  objectIds    String[] @default([])
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
+}
+
+// ============ API KEYS ============
+
+model ApiKey {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  keyHash     String    @unique
+  scopes      String[]  @default(["read"])
+  expiresAt   DateTime?
+  lastUsedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+// ============ AUDIT LOGS ============
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  workspaceId String
+  userId     String?
+  action     String
+  entity     String
+  entityId   String
+  metadata   Json?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  @@index([workspaceId, createdAt])
+}
+
+// ============ WEBHOOKS ============
+
+model Webhook {
+  id          String   @id @default(cuid())
+  workspaceId String
+  url         String
+  events      String[] @default([])
+  secret      String?
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
 }

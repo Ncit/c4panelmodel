@@ -44,5 +44,23 @@ export const api = {
 		req('DELETE', `/api/projects/${projectId}/connections/${connectionId}`),
 	savePositions: (diagramId: string, data: Record<string, unknown>) =>
 		req('POST', `/api/diagrams/${diagramId}/positions`, data),
-	drilldown: (objectId: string) => req('POST', `/api/objects/${objectId}/drilldown`)
+	addNodeToDiagram: (diagramId: string, data: { objectId: string; x: number; y: number }) =>
+		req('POST', `/api/diagrams/${diagramId}/nodes`, data),
+	drilldown: (objectId: string) => req('POST', `/api/objects/${objectId}/drilldown`),
+	// Tags
+	listTags: (projectId: string) => req('GET', `/api/projects/${projectId}/tags`),
+	tagAction: (projectId: string, data: Record<string, unknown>) =>
+		req('POST', `/api/projects/${projectId}/tags`, data),
+	// Flows
+	listFlows: (projectId: string) => req('GET', `/api/projects/${projectId}/flows`),
+	flowAction: (projectId: string, data: Record<string, unknown>) =>
+		req('POST', `/api/projects/${projectId}/flows`, data),
+	stepAction: (projectId: string, flowId: string, data: Record<string, unknown>) =>
+		req('POST', `/api/projects/${projectId}/flows/${flowId}/steps`, data),
+	// Versions
+	versionAction: (projectId: string, data: Record<string, unknown>) =>
+		req('POST', `/api/projects/${projectId}/versions`, data),
+	// Connection tags
+	connectionTagAction: (projectId: string, connectionId: string, data: Record<string, unknown>) =>
+		req('POST', `/api/projects/${projectId}/connections/${connectionId}/tags`, data)
 };

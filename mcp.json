@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "c4panelmodel": {
+      "command": "npx",
+      "args": ["tsx", "mcp/index.ts"],
+      "cwd": ".",
+      "env": {
+        "DATABASE_URL": "postgresql://postgres:postgres@localhost:5432/c4panel"
+      }
+    }
+  }
+}

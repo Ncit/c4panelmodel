@@ -14,6 +14,7 @@
 	import GroupNode from './nodes/GroupNode.svelte';
 	import C4Edge from './edges/C4Edge.svelte';
 	import { OBJECT_TYPES, type ObjectType } from '$lib/constants/c4';
+	import { tagFilter } from '$lib/stores/tagFilter.svelte';
 
 	interface NodeInput {
 		id: string;
@@ -40,6 +41,15 @@
 		technology?: string | null;
 		direction?: string;
 		lineStyle?: string;
+		isImplied?: boolean;
+		viaObjectId?: string | null;
+	}
+
+	interface TagData {
+		id: string;
+		name: string;
+		color: string;
+		objectIds: string[];
 	}
 
 	interface Props {
@@ -47,11 +57,13 @@
 		initialEdges: EdgeInput[];
 		viewport?: { x: number; y: number; zoom: number } | null;
 		editable?: boolean;
+		tagData?: TagData[];
 		onselect?: (sel: { nodes: string[]; edges: string[] }) => void;
 		onconnect?: (c: { source: string; target: string }) => void;
 		onmove?: (positions: { objectId: string; x: number; y: number }[]) => void;
 		ondrilldown?: (objectId: string) => void;
 		onpanechange?: (v: { x: number; y: number; zoom: number }) => void;
+		ondropobject?: (objectId: string, x: number, y: number) => void;
 	}
 
 	let {
@@ -59,11 +71,13 @@
 		initialEdges,
 		viewport = null,
 		editable = true,
+		tagData = [],
 		onselect,
 		onconnect,
 		onmove,
 		ondrilldown,
-		onpanechange
+		onpanechange,
+		ondropobject
 	}: Props = $props();
 
 	const nodeTypes = { c4: C4Node, group: GroupNode } as any;
@@ -79,16 +93,39 @@
 		};
 	}
 	function toFlowEdge(e: EdgeInput): Edge {
+		const isImplied = e.isImplied ?? false;
 		return {
 			id: e.id,
 			source: e.source,
 			target: e.target,
 			type: 'c4',
-			markerEnd: e.direction === 'NONE' ? undefined : { type: MarkerType.ArrowClosed, color: '#64748b' },
-			markerStart: e.direction === 'BIDIRECTIONAL' ? { type: MarkerType.ArrowClosed, color: '#64748b' } : undefined,
-			data: { label: e.label, technology: e.technology, direction: e.direction, lineStyle: e.lineStyle }
+			markerEnd: e.direction === 'NONE' ? undefined : { type: MarkerType.ArrowClosed, color: isImplied ? '#94a3b8' : '#64748b' },
+			markerStart: e.direction === 'BIDIRECTIONAL' ? { type: MarkerType.ArrowClosed, color: isImplied ? '#94a3b8' : '#64748b' } : undefined,
+			style: isImplied ? 'stroke-dasharray: 6 3; opacity: 0.6' : undefined,
+			data: { label: e.label, technology: e.technology, direction: e.direction, lineStyle: isImplied ? 'DASHED' : e.lineStyle, isImplied, viaObjectId: e.viaObjectId }
 		};
 	}
+
+	// Tag-based visibility filtering.
+	const hiddenObjectIds = $derived.by(() => {
+		if (!tagData.length) return new Set<string>();
+		const hidden = new Set<string>();
+		const hiddenTags = tagFilter.getHiddenTagIds();
+		if (!hiddenTags.length) return hidden;
+		// Build tag -> objectIds map.
+		const tagObjectMap = new Map(tagData.map((t) => [t.id, new Set(t.objectIds)]));
+		// For each node, check if any hidden tag applies to it.
+		for (const n of initialNodes) {
+			for (const tagId of hiddenTags) {
+				const objs = tagObjectMap.get(tagId);
+				if (objs?.has(n.object.id)) {
+					hidden.add(n.id);
+					break;
+				}
+			}
+		}
+		return hidden;
+	});
 
 	let nodes = $state.raw<Node[]>(initialNodes.map(toFlowNode));
 	let edges = $state.raw<Edge[]>(initialEdges.map(toFlowEdge));
@@ -101,6 +138,23 @@
 			lastSig = sig;
 			nodes = initialNodes.map(toFlowNode);
 			edges = initialEdges.map(toFlowEdge);
+		}
+	});
+
+	// Apply tag visibility filtering to nodes.
+	$effect(() => {
+		const hidden = hiddenObjectIds;
+		if (hidden.size === 0) {
+			// Show all.
+			nodes = initialNodes.map(toFlowNode);
+		} else {
+			nodes = initialNodes.map((n) => {
+				const flowNode = toFlowNode(n);
+				if (hidden.has(n.id)) {
+					return { ...flowNode, hidden: true };
+				}
+				return flowNode;
+			});
 		}
 	});
 
@@ -165,9 +219,29 @@
 		nodes = newNodes.map(toFlowNode);
 		edges = newEdges.map(toFlowEdge);
 	}
+
+	// --- drag-and-drop from sidebar ---
+	let wrapperEl: HTMLDivElement | undefined = $state();
+
+	function handleDragOver(e: DragEvent) {
+		if (e.dataTransfer?.types.includes('application/c4-object-id')) {
+			e.preventDefault();
+			if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+		}
+	}
+
+	function handleDrop(e: DragEvent) {
+		const objectId = e.dataTransfer?.getData('application/c4-object-id');
+		if (!objectId || !editable || !wrapperEl) return;
+		e.preventDefault();
+		const rect = wrapperEl.getBoundingClientRect();
+		const x = e.clientX - rect.left;
+		const y = e.clientY - rect.top;
+		ondropobject?.(objectId, x, y);
+	}
 </script>
 
-<div class="h-full w-full">
+<div class="h-full w-full" bind:this={wrapperEl} ondragover={handleDragOver} ondrop={handleDrop}>
 	<SvelteFlow
 		bind:nodes
 		bind:edges

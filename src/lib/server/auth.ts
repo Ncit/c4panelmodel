@@ -1,3 +1,4 @@
+// @ts-nocheck
 /**
  * @deprecated This module is deprecated in favor of Supabase Auth.
  *
