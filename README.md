@@ -4,6 +4,8 @@ A collaborative, browser-based **C4-model software-architecture diagramming tool
 
 Built with **SvelteKit 2 + Svelte 5**, **SvelteFlow** for the canvas, **Prisma 7 + PostgreSQL** for persistence, and **Tailwind CSS v4**.
 
+> **Project Wiki** — [Architecture](./docs/architecture.md) · [Setup & Commands](./docs/setup.md) · [Coding Conventions](./docs/conventions.md) · [REST API](./docs/rest-api.md) · [MCP Server](./docs/mcp-server.md) · [All Modules →](./docs/README.md)
+
 ---
 
 ## Features
